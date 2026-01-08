@@ -1,0 +1,310 @@
+<!DOCTYPE html>
+<html lang="nl">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Cavalry MobileNode v0.1</title>
+
+<style>
+
+/* =============================================================================
+REM 000 — SHAIF CODING STYLE (SCS) — MOBILE NODE
+DOEL:
+- Mobiele Cavalry Node
+- Alleen Chat + WebRTC
+- Low tech, stabiel, bewijsbaar
+============================================================================= */
+
+body{
+  margin:0;
+  background:#000;
+  color:#eaeaea;
+  font-family:system-ui,-apple-system,Segoe UI,Roboto,Arial,sans-serif;
+}
+
+/* =============================================================================
+REM 002 — TOTALE MOBILE LAYOUT
+============================================================================= */
+
+.main{
+  padding:12px;
+  display:flex;
+  flex-direction:column;
+  gap:14px;
+}
+
+.zone{
+  background:linear-gradient(180deg,#141414,#0b0b0b);
+  border:1px solid #2a2a2a;
+  border-radius:14px;
+  padding:12px;
+}
+
+/* =============================================================================
+REM 006 — ZONE A — HEADER
+============================================================================= */
+
+.zoneA{
+  display:flex;
+  flex-direction:column;
+  gap:6px;
+}
+
+.headerRow{
+  display:flex;
+  align-items:center;
+  gap:10px;
+}
+
+.title{
+  font-size:20px;
+  font-weight:900;
+  color:#9fd1ff;
+}
+
+.status{
+  display:flex;
+  align-items:center;
+  gap:6px;
+  font-weight:700;
+  color:#ff5c5c;
+}
+
+.dot{
+  width:10px;
+  height:10px;
+  border-radius:50%;
+  background:#ff5c5c;
+}
+
+/* =============================================================================
+REM 012 — ZONE B1 — CHAT
+============================================================================= */
+
+.zoneB{
+  display:flex;
+  flex-direction:column;
+  gap:8px;
+}
+
+.chatLog{
+  height:220px;
+  overflow-y:auto;
+  border:1px solid #343434;
+  border-radius:10px;
+  padding:8px;
+  background:#000;
+  font-size:13px;
+  line-height:1.25;
+  box-sizing:border-box;
+}
+
+.chatInput input{
+  width:100%;
+  max-width:100%;
+  box-sizing:border-box;
+  padding:10px;
+  border-radius:10px;
+  border:1px solid #343434;
+  background:#000;
+  color:#eaeaea;
+  font-size:14px;
+}
+
+/* =============================================================================
+REM 018 — ZONE C — WEBRTC
+============================================================================= */
+
+.zoneC{
+  display:flex;
+  flex-direction:column;
+  gap:8px;
+}
+
+.zoneC textarea{
+  width:100%;
+  height:80px;
+  background:#000;
+  color:#eaeaea;
+  border:1px solid #343434;
+  border-radius:8px;
+  padding:8px;
+  box-sizing:border-box;
+}
+
+.zoneC button{
+  padding:10px;
+  border-radius:8px;
+  border:0;
+  background:#4f7cff;
+  color:#fff;
+  font-weight:700;
+  cursor:pointer;
+}
+
+</style>
+
+<script>
+
+/* =============================================================================
+REM 008 — STATUSBOL (ENIGE BRON VAN WAARHEID)
+============================================================================= */
+function setStatusBall(color){
+  const dot = document.getElementById("statusBall");
+  const txt = document.getElementById("statusText");
+  if (!dot || !txt) return;
+
+  dot.style.background = color;
+  txt.textContent = (color === "lime") ? "ON LINE" : "OFF LINE";
+  txt.style.color = (color === "lime") ? "#4cff8f" : "#ff5c5c";
+}
+
+/* =============================================================================
+REM 014 — CHAT FUNCTIES
+============================================================================= */
+
+function zoneB1_addLine(author, text){
+  const log = document.querySelector(".chatLog");
+  if (!log) return;
+
+  const now = new Date();
+  const t =
+    String(now.getHours()).padStart(2,'0') + ":" +
+    String(now.getMinutes()).padStart(2,'0') + ":" +
+    String(now.getSeconds()).padStart(2,'0');
+
+  const color = (author === "SUPERNODE") ? "#4cff8f" : "#eaeaea";
+
+  const div = document.createElement("div");
+  div.innerHTML =
+    `<span style="color:${color}">
+      <b>${author}</b> ${t}:<br>${text}
+     </span>`;
+
+  log.appendChild(div);
+  log.scrollTop = log.scrollHeight;
+}
+
+function zoneB1_sendMessage(){
+  const inp = document.getElementById("chatInput");
+  if (!inp) return;
+
+  const msg = inp.value.trim();
+  if (!msg) return;
+
+  zoneB1_addLine("NODE", msg);
+  inp.value = "";
+
+  if (dc && dc.readyState === "open"){
+    dc.send(JSON.stringify({ kind:"chat", text:msg }));
+  }
+}
+
+/* =============================================================================
+REM 019 — WEBRTC (MOBILE NODE)
+============================================================================= */
+
+let pc = null;
+let dc = null;
+
+async function confirmCodeA(){
+  try{
+    setStatusBall("red");
+
+    const raw = document.getElementById("codeA").value.trim();
+    if (!raw) return;
+
+    const base = raw.replace("CAVALRY-CODE-A-","");
+    const offer = JSON.parse(atob(base));
+
+    pc = new RTCPeerConnection({
+      iceServers:[{ urls:"stun:stun.l.google.com:19302" }]
+    });
+
+    pc.ondatachannel = e => {
+      dc = e.channel;
+
+      dc.onopen  = () => setStatusBall("lime");
+      dc.onclose = () => setStatusBall("red");
+
+      dc.onmessage = ev => {
+        try{
+          const d = JSON.parse(ev.data);
+          if (d.kind === "chat"){
+            zoneB1_addLine("SUPERNODE", d.text);
+          }
+        }catch{}
+      };
+    };
+
+    await pc.setRemoteDescription(offer);
+
+    const answer = await pc.createAnswer();
+    await pc.setLocalDescription(answer);
+
+    await new Promise(res=>{
+      if (pc.iceGatheringState === "complete") return res();
+      pc.onicecandidate = e => { if (!e.candidate) res(); };
+    });
+
+    document.getElementById("codeB").value =
+      "CAVALRY-CODE-B-" +
+      btoa(JSON.stringify(pc.localDescription));
+
+  }catch(e){
+    console.error("MobileNode WebRTC error", e);
+  }
+}
+
+/* =============================================================================
+REM 020 — INITIEEL WELKOMSTBERICHT (1 KEER)
+============================================================================= */
+window.addEventListener("DOMContentLoaded", () => {
+  zoneB1_addLine(
+    "SUPERNODE",
+    "Mobiele node klaar. Plak CODE A om te verbinden met de CCR."
+  );
+});
+
+</script>
+</head>
+
+<body>
+
+<div class="main">
+
+  <!-- ZONE A -->
+  <section class="zone zoneA">
+    <div class="headerRow">
+      <div class="title">CAVALRY MOBILENODE v0.1</div>
+      <div class="status">
+        <span class="dot" id="statusBall"></span>
+        <span id="statusText">OFF LINE</span>
+      </div>
+    </div>
+  </section>
+
+  <!-- ZONE B1 -->
+  <section class="zone zoneB">
+    <div class="chatLog"></div>
+    <div class="chatInput">
+      <input id="chatInput"
+        placeholder="Typ een bericht…"
+        onkeydown="if(event.key==='Enter'){ zoneB1_sendMessage(); }">
+    </div>
+  </section>
+
+  <!-- ZONE C -->
+  <section class="zone zoneC">
+    <b>Stap 1 — CODE A</b>
+    <textarea id="codeA"></textarea>
+    <button onclick="confirmCodeA()">Bevestig CODE A</button>
+
+    <b>Stap 2 — CODE B</b>
+    <textarea id="codeB"></textarea>
+  </section>
+
+</div>
+
+</body>
+</html>
